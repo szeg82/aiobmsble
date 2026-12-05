@@ -12,6 +12,7 @@ authors = [
   {name = "@patman15"},
   {name = "@daubman"},
   {name = "@krahabb"},
+  {name = "@KrzysztofHajdamowicz"},
 ]
 maintainers = [
   {name = "Patrick Loschmidt"}
@@ -23,22 +24,29 @@ keywords = [
 ]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Operating System :: OS Independent",
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
+  "Framework :: AsyncIO",
   "Intended Audience :: Developers",
-  "Topic :: Software Development :: Libraries :: Python Modules"
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed"
 ]
 dependencies = [
-  "bleak>=1.0.1; os_name != 'Windows'",
-  "bleak>=2.0.0; os_name == 'Windows'",
-  "bleak-retry-connector>=4.4.3",
+  "bleak>=3.0.2,<4",
+  "bleak-retry-connector>=4.6.3",
 ]
 
 [project.optional-dependencies]
+cli = ["aiooui"]
 dev = [
     "pytest", "pytest-asyncio", "pytest-cov", "pytest-xdist", "hypothesis", 
-    "mypy", "ruff>=0.12.1,<0.16.0", "pylint-per-file-ignores", "aiooui", 
-    "codespell", "pre-commit", "pdoc"
+    "mypy", "ruff>=0.17,<0.18.0", "pylint-per-file-ignores", "aiooui", 
+    "pyright", "codespell", "pre-commit", "pdoc"
 ]
 
 [project.urls]
@@ -52,50 +60,44 @@ Repository = "https://github.com/patman15/aiobmsble.git"
 aiobmsble = "aiobmsble.__main__:main"
 
 [tool.setuptools.package-data]
+# "aiobmsble" = ["py.typed"]
 "aiobmsble.test_data" = ["*.json"]
 
 [tool.setuptools_scm]
 
+[tool.pyright]
+include = ["aiobmsble", "examples", "scripts", "tests"]
+exclude = ["**/__pycache__"]
+typeCheckingMode = "standard"   # "basic", "standard", or "strict"
+venvPath = "."
+venv = ".venv"                  # lets pyright find installed dependencies
+reportMissingImports = "error"
 
 [tool.pytest.ini_options]
 minversion = "8.4"
 addopts="-n auto --cov=aiobmsble --cov=examples --cov-branch --cov-report=term-missing --cov-fail-under=100 --log-level DEBUG"
-pythonpath = [
-    "aiobmsble",
-]
 testpaths = [
     "tests",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
-# ruff settings from HA 2025.9.0
+# ruff settings from HA 2026.12.0
+[tool.ruff]
+line-length = 100
+
 [tool.ruff.lint]
 select = [
     "A001",   # Variable {name} is shadowing a Python builtin
     "ASYNC",  # flake8-async
-    "B002",   # Python does not support the unary prefix increment
-    "B005",   # Using .strip() with multi-character strings is misleading
-    "B007",   # Loop control variable {name} not used within loop body
-#    "B009",   # Do not call getattr with a constant attribute value. It is not any safer than normal property access.
-    "B014",   # Exception handler with duplicate exception
-    "B015",   # Pointless comparison. Did you mean to assign a value? Otherwise, prepend assert or remove it.
-    "B017",   # pytest.raises(BaseException) should be considered evil
-    "B018",   # Found useless attribute access. Either assign it to a variable or remove it.
-    "B023",   # Function definition does not bind loop variable {name}
-    "B024",   # `{name}` is an abstract base class, but it has no abstract methods or properties
-    "B025",   # try-except* block with duplicate exception {name}
-    "B026",   # Star-arg unpacking after a keyword argument is strongly discouraged
-    "B032",   # Possible unintentional type annotation (using :). Did you mean to assign (using =)?
-    "B035",   # Dictionary comprehension uses static key
-    "B904",   # Use raise from to specify exception cause
-    "B905",   # zip() without an explicit strict= parameter
+    "B",      # flake8-bugbear
     "BLE",
     "C",      # complexity
     "COM818", # Trailing comma on bare tuple prohibited
     "D",      # docstrings
     "DTZ003", # Use datetime.now(tz=) instead of datetime.utcnow()
     "DTZ004", # Use datetime.fromtimestamp(ts, tz=) instead of datetime.utcfromtimestamp(ts)
+    "DTZ011", # Use datetime.now(tz=).date() instead of date.today()
     "E",      # pycodestyle
     "F",      # pyflakes/autoflake
     "F541",   # f-string without any placeholders
@@ -106,9 +108,11 @@ select = [
     "INP",    # flake8-no-pep420
     "ISC",    # flake8-implicit-str-concat
     "ICN001", # import concentions; {name} should be imported as {asname}
+    "ICN002", # import conventions; {name} should not be imported as {asname}
     "LOG",    # flake8-logging
     "N804",   # First argument of a class method should be named cls
     "N805",   # First argument of a method should be named self
+    "N806",   # Variable {name} in function should be snake_case
     "N815",   # Variable {name} in class scope should not be mixedCase
     "PERF",   # Perflint
     "PGH",    # pygrep-hooks
@@ -119,33 +123,12 @@ select = [
     "PYI",    # flake8-pyi
     "RET",    # flake8-return
     "RSE",    # flake8-raise
-    "RUF005", # Consider iterable unpacking instead of concatenation
-    "RUF006", # Store a reference to the return value of asyncio.create_task
-    "RUF007", # Prefer itertools.pairwise() over zip() when iterating over successive pairs
-    "RUF008", # Do not use mutable default values for dataclass attributes
-    "RUF010", # Use explicit conversion flag
-    "RUF013", # PEP 484 prohibits implicit Optional
-    "RUF016", # Slice in indexed access to type {value_type} uses type {index_type} instead of an integer
-    "RUF017", # Avoid quadratic list summation
-    "RUF018", # Avoid assignment expressions in assert statements
-    "RUF019", # Unnecessary key check before dictionary access
-    "RUF020", # {never_like} | T is equivalent to T
-    "RUF021", # Parenthesize a and b expressions when chaining and and or together, to make the precedence clear
-    "RUF022", # Sort __all__
-    "RUF023", # Sort __slots__
-    "RUF024", # Do not pass mutable objects as values to dict.fromkeys
-    "RUF026", # default_factory is a positional-only argument to defaultdict
-    "RUF030", # print() call in assert statement is likely unintentional
-    "RUF032", # Decimal() called with float literal argument
-    "RUF033", # __post_init__ method with argument defaults
-    "RUF034", # Useless if-else condition
-    "RUF059", # unused-unpacked-variable
-    "RUF100", # Unused `noqa` directive
-    "RUF101", # noqa directives that use redirected rule codes
-    "RUF200", # Failed to parse pyproject.toml: {message}
+    "RUF",    # Ruff-specific rules (see `ignore` for exclusions)
     "S102",   # Use of exec detected
     "S103",   # bad-file-permissions
+    "S107",   # Possible hardcoded password assigned to function default
     "S108",   # hardcoded-temp-file
+    "S301",   # suspicious-pickle-usage
     "S306",   # suspicious-mktemp-usage
     "S307",   # suspicious-eval-usage
     "S313",   # suspicious-xmlc-element-tree-usage
@@ -177,11 +160,15 @@ select = [
 ignore = [
     "ASYNC109", # Async function definition with a `timeout` parameter Use `asyncio.timeout` instead
     "ASYNC110", # Use `asyncio.Event` instead of awaiting `asyncio.sleep` in a `while` loop
+#    "ASYNC240", # Use an async function for entering the file system
+    "B008",     # Do not perform function call in argument defaults; commonly used in Home Assistant (e.g. cv.* validators)
+#    "B019",     # Use of functools.lru_cache or functools.cache on methods can lead to memory leaks
     "D202",     # No blank lines allowed after function docstring
     "D203",     # 1 blank line required before class docstring
     "D213",     # Multi-line docstring summary should start at the second line
     "D406",     # Section name should end with a newline
     "D407",     # Section name underlining
+#    "D417",     # Missing argument descriptions in docstring - to allow documenting only non-obvious parameters
     "E501",     # line too long
 
 #    "PLC1901", # {existing} can be simplified to {replacement} as an empty string is falsey; too many false positives
@@ -189,15 +176,17 @@ ignore = [
 #    "PLR0912", # Too many branches ({branches} > {max_branches})
     "PLR0913", # Too many arguments to function call ({c_args} > {max_args})
 #    "PLR0915", # Too many statements ({statements} > {max_statements})
+    "PLR0917", # Too many positional arguments defined for a function ({p_args} > {max_args})
     "PLR2004", # Magic value used in comparison, consider replacing {value} with a constant variable
+#    "PLW0108", # Unnecessary lambda wrapping a function call; can often be replaced by the function itself
 #    "PLW1641", # __eq__ without __hash__
 #    "PLW2901", # Outer {outer_kind} variable {name} overwritten by inner {inner_kind} target
 #    "PT011",   # pytest.raises({exception}) is too broad, set the `match` parameter or use a more specific exception
     "PT018",   # Assertion should be broken down into multiple parts
 #    "RUF001",  # String contains ambiguous unicode character.
-#    "RUF002",  # Docstring contains ambiguous unicode character.
-#    "RUF003",  # Comment contains ambiguous unicode character.
+    "RUF012",  # Mutable class attributes should be annotated with typing.ClassVar
 #    "RUF015",  # Prefer next(...) over single element slice
+#    "RUF043",  # Pattern passed to match= contains metacharacters but is neither escaped nor raw
     "SIM102",  # Use a single if statement instead of nested if statements
 #    "SIM103",  # Return the condition {condition} directly
 #    "SIM108",  # Use ternary operator {contents} instead of if-else-block
@@ -212,7 +201,7 @@ ignore = [
 
     "TRY003", # Avoid specifying long messages outside the exception class
     "TRY400", # Use `logging.exception` instead of `logging.error`
-#    "UP046", # Non PEP 695 generic class
+
 #    "UP047", # Non PEP 696 generic function
 #    "UP049", # Avoid private type parameter names
 
@@ -229,7 +218,14 @@ ignore = [
 
     # Disabled because ruff does not understand type of __all__ generated by a function
     "PLE0605",
+
+#    "FURB116",
+
+    # Disabled to implement in follow up PRs after ruff 0.16 bump
+#    "ISC004",
+#    "LOG004",
 ]
+
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
