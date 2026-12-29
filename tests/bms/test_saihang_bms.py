@@ -12,9 +12,20 @@ from uuid import UUID
 from bleak.backends.characteristic import BleakGATTCharacteristic
 import pytest
 
-from aiobmsble import BMSConfig, BMSSample, Limit, TempSensor as TS, Threshold, TSKind
+from aiobmsble import (
+    BMSConfig,
+    BMSProblem,
+    BMSSample,
+    Limit,
+    PrbType as PT,
+    Severity as Sv,
+    TempSensor as TS,
+    Threshold,
+    TSKind,
+)
 from aiobmsble.bms.saihang_bms import BMS
 from aiobmsble.exceptions import BMSDataError
+from aiobmsble.plugin import crc_modbus
 from tests.bluetooth import generate_ble_device
 from tests.conftest import MockBleakClient
 from tests.test_basebms import BMSBasicTests
@@ -64,6 +75,7 @@ _RESULT_DEFS: Final[BMSSample] = {
     "discharge_mosfet": True,
     "problem": False,
     "problem_code": 0,
+    "problems": [],
     "power": 278.498,
 }
 
@@ -127,6 +139,104 @@ async def test_update(patch_bleak_client, keep_alive_fixture: bool) -> None:
     assert bms.is_connected is keep_alive_fixture
 
     await bms.disconnect()
+
+
+def _with_flags(*flags: tuple[int, int]) -> bytes:
+    """Toggle selected bits in a copy of the recorded telemetry and update its CRC."""
+    frame = bytearray(MockSaihangBleakClient._RESP)
+    for offset, bit in flags:
+        # The device sends each 16-bit word most significant byte first.
+        frame[offset + 1 - bit // 8] ^= 1 << (bit % 8)
+    frame[-2:] = crc_modbus(frame[2:-2]).to_bytes(2, "little")
+    return bytes(frame)
+
+
+@pytest.mark.parametrize(
+    ("offset", "bit", "kind", "level"),
+    [
+        (31, 15, PT.UNKNOWN, Sv.WARN),
+        (33, 0, PT.CELL_OV, Sv.WARN),
+        (33, 1, PT.CELL_UV, Sv.WARN),
+        (33, 2, PT.PACK_OV, Sv.WARN),
+        (33, 3, PT.PACK_UV, Sv.WARN),
+        (33, 4, PT.CHARGE_OC, Sv.WARN),
+        (33, 5, PT.DISCHARGE_OC, Sv.WARN),
+        (33, 8, PT.CHARGE_OT, Sv.WARN),
+        (33, 9, PT.DISCHARGE_OT, Sv.WARN),
+        (33, 10, PT.CHARGE_UT, Sv.WARN),
+        (33, 11, PT.DISCHARGE_UT, Sv.WARN),
+        (33, 12, PT.SYSTEM_OT, Sv.WARN),
+        (33, 13, PT.SYSTEM_UT, Sv.WARN),
+        (33, 14, PT.FET_OT, Sv.WARN),
+        (33, 15, PT.LOW_SOC, Sv.WARN),
+        (35, 0, PT.CELL_OV, Sv.PROTECT),
+        (35, 1, PT.CELL_UV, Sv.PROTECT),
+        (35, 2, PT.PACK_OV, Sv.PROTECT),
+        (35, 3, PT.PACK_UV, Sv.PROTECT),
+        (35, 4, PT.CHARGE_OC, Sv.PROTECT),
+        (35, 5, PT.DISCHARGE_OC, Sv.PROTECT),
+        (35, 6, PT.SHORT_CIRCUIT, Sv.PROTECT),
+        (35, 7, PT.OTHER, Sv.PROTECT),
+        (35, 8, PT.CHARGE_OT, Sv.PROTECT),
+        (35, 9, PT.DISCHARGE_OT, Sv.PROTECT),
+        (35, 10, PT.CHARGE_UT, Sv.PROTECT),
+        (35, 11, PT.DISCHARGE_UT, Sv.PROTECT),
+        (35, 12, PT.FET_OT, Sv.PROTECT),
+        (35, 13, PT.SYSTEM_OT, Sv.PROTECT),
+        (35, 14, PT.SYSTEM_UT, Sv.PROTECT),
+        (37, 0, PT.FET_FAILURE, Sv.FAULT),
+        (37, 1, PT.FET_FAILURE, Sv.FAULT),
+        (37, 2, PT.SENSOR_FAILURE, Sv.FAULT),
+        (37, 4, PT.CELL_FAILURE, Sv.FAULT),
+        (37, 5, PT.COMM_FAILURE, Sv.FAULT),
+    ],
+)
+async def test_problem_flag(
+    monkeypatch: pytest.MonkeyPatch, patch_bleak_client, offset: int, bit: int, kind: PT, level: Sv
+) -> None:
+    """Check individual wire bits independently of the driver's combined code."""
+    monkeypatch.setattr(MockSaihangBleakClient, "_RESP", _with_flags((offset, bit)))
+    patch_bleak_client(MockSaihangBleakClient)
+    async with BMS(generate_ble_device()) as bms:
+        result = await bms.update()
+    code_bit = {31: 0, 33: 48, 35: 32, 37: 16}[offset] + bit
+    assert result.get("problem_code") == 1 << code_bit
+    assert result.get("problem") is True
+    assert [(p.kind, p.level) for p in result.get("problems", [])] == [(kind, level)]
+
+
+async def test_combined_problems(monkeypatch: pytest.MonkeyPatch, patch_bleak_client) -> None:
+    """Keep distinct faults and the highest severity for overlapping alerts until cleared."""
+    original = MockSaihangBleakClient._RESP
+    flags = _with_flags((33, 12), (33, 15), (35, 13), (37, 0), (37, 1))
+    monkeypatch.setattr(MockSaihangBleakClient, "_RESP", flags)
+    patch_bleak_client(MockSaihangBleakClient)
+    async with BMS(generate_ble_device()) as bms:
+        raw = await bms.update(raw=True)
+        code = raw.get("problem_code")
+        assert code == 0x9000_2000_0003_0000
+        assert "problems" not in raw
+        assert await bms.update() == _RESULT_DEFS | {
+            "problem": True,
+            "problem_code": code,
+            "problems": [
+                BMSProblem(PT.SYSTEM_OT, Sv.PROTECT, "Ambient overtemperature"),
+                BMSProblem(PT.LOW_SOC),
+                BMSProblem(PT.FET_FAILURE, text="Charging MOSFET"),
+                BMSProblem(PT.FET_FAILURE, text="Discharging MOSFET"),
+            ],
+        }
+        monkeypatch.setattr(MockSaihangBleakClient, "_RESP", original)
+        assert await bms.update() == _RESULT_DEFS
+
+
+async def test_non_problem_bits(monkeypatch: pytest.MonkeyPatch, patch_bleak_client) -> None:
+    """Ignore reserved bits and operating states in the fault/switch word."""
+    flags = _with_flags((33, 6), (33, 7), (35, 15), (37, 8), (37, 11), (37, 12), (37, 15))
+    monkeypatch.setattr(MockSaihangBleakClient, "_RESP", flags)
+    patch_bleak_client(MockSaihangBleakClient)
+    async with BMS(generate_ble_device()) as bms:
+        assert await bms.update() == _RESULT_DEFS
 
 
 async def test_limits(patch_bleak_client, keep_alive_fixture: bool) -> None:

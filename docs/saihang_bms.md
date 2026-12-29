@@ -81,7 +81,46 @@ The driver request (`0x3E` registers) returns a 124-byte data block, which cover
 | **Total Charge** | 21 | 4 | 00007c11 | 317.61 Ah | Total Charge (Capacity when fully charged) |
 | **Design Capacity** | 25 | 4 | 00007530 | 300.00 Ah | Design Capacity |
 | **Cycle Count** | 29 | 2 | 003e | 62 | Cycle Count |
-| **Problem Code** | 31 | 2 | ffff | 0 | Problem Code (0 = No Error) |
+| **Legacy problem flags** | 31 | 2 | ffff | 0 | Active-low flags |
+| **Warnings** | 33 | 2 | 0000 | 0 | No active warnings |
+| **Protection trips** | 35 | 2 | 0000 | 0 | No active protections |
+| **Faults and switches** | 37 | 2 | 2600 | 0 faults | Both MOSFETs and AC IN active |
+
+### Active warnings, protections and faults
+
+The Blue Cat app distinguishes three groups of active flags in the normal
+telemetry reply. No additional read is needed. Each word is big-endian and
+bit 0 is its least significant bit.
+
+| Bit | Warning (offset 33) | Protection (offset 35) | Fault (offset 37) |
+| ---: | --- | --- | --- |
+| 0 | Cell overvoltage | Cell overvoltage | Charging MOSFET |
+| 1 | Cell undervoltage | Cell undervoltage | Discharging MOSFET |
+| 2 | Pack overvoltage | Pack overvoltage | Temperature sensor |
+| 3 | Pack undervoltage | Pack undervoltage | — |
+| 4 | Charge overcurrent | Charge overcurrent | Cell |
+| 5 | Discharge overcurrent | Discharge overcurrent | Analog front-end communication |
+| 6 | — | Short circuit | — |
+| 7 | — | Charger overvoltage | — |
+| 8 | Charge overtemperature | Charge overtemperature | — |
+| 9 | Discharge overtemperature | Discharge overtemperature | — |
+| 10 | Charge undertemperature | Charge undertemperature | — |
+| 11 | Discharge undertemperature | Discharge undertemperature | — |
+| 12 | Ambient overtemperature | MOSFET overtemperature | — |
+| 13 | Ambient undertemperature | Ambient overtemperature | — |
+| 14 | MOSFET overtemperature | Ambient undertemperature | — |
+| 15 | Low state of charge | — | — |
+
+The driver packs these flags into `problem_code` in four 16-bit groups.
+Bits 0–15 retain the inverted word at offset 31 for compatibility. Its
+individual meanings are unknown, so a set bit is reported as `UNKNOWN`.
+Bits 16–31 hold faults, 32–47 protections and 48–63 warnings. Only the
+flags listed above are included from the three new words. In particular,
+switch states such as `0x2600` alone never indicate a fault.
+
+The shared decoder keeps the highest severity for each distinct kind and
+description. The recorded 16-cell reply has no active problems. Tests toggle
+individual flags in a copy of that capture to exercise the app's mapping.
 
 ## Protection Thresholds (Limits)
 
