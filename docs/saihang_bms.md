@@ -63,7 +63,7 @@ The 16-bit word at offset 37 represents the `Fault & Switch Status Bitmask`.
 
 ### Supported Telemetry Memory Map
 
-The following table documents the telemetry part of the Saihang BMS response payload. Offsets are byte offsets in the complete response frame, including the `A5 A5` frame header.
+The table shows example values from several Saihang BMS telemetry captures. Byte offsets include the `A5 A5` frame header.
 
 The driver request (`0x3E` registers) returns a 124-byte data block, which covers all supported runtime telemetry fields.
 
@@ -88,9 +88,9 @@ The driver request (`0x3E` registers) returns a 124-byte data block, which cover
 
 ### Active warnings, protections and faults
 
-The Blue Cat app distinguishes three groups of active flags in the normal
-telemetry reply. No additional read is needed. Each word is big-endian and
-bit 0 is its least significant bit.
+The driver reads the warning, protection and fault flags from three 16-bit
+words in the standard telemetry reply. No additional BLE request is needed.
+Each word is big-endian, with bit 0 as the least significant bit.
 
 | Bit | Warning (offset 33) | Protection (offset 35) | Fault (offset 37) |
 | ---: | --- | --- | --- |
@@ -119,8 +119,19 @@ flags listed above are included from the three new words. In particular,
 switch states such as `0x2600` alone never indicate a fault.
 
 The shared decoder keeps the highest severity for each distinct kind and
-description. The recorded 16-cell reply has no active problems. Tests toggle
-individual flags in a copy of that capture to exercise the app's mapping.
+description.
+
+#### Live readings
+
+Two replies from a 16-cell BMS in Home Assistant contained `0x0000` at
+offsets 33 and 35 and `0x2600` at offset 37. Both decoded to
+`problem_code = 0` and an empty `problems` list.
+
+#### Simulated alerts
+
+The tests exercise all 34 flags individually. Each test sets one bit in a
+copy of a recorded reply and recalculates the CRC. A separate test combines
+several flags, then replays the original reply to verify that the alerts clear.
 
 ## Protection Thresholds (Limits)
 
