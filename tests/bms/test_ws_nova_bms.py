@@ -1,4 +1,9 @@
-"""Test the Wattstunde Nova BMS implementation."""
+"""Test the Wattstunde Nova BMS implementation.
+
+Copyright (c) 2024-present Patrick Loschmidt
+Project: aiobmsble, https://pypi.org/p/aiobmsble/
+License: Apache-2.0, http://www.apache.org/licenses/
+"""
 
 from collections.abc import Buffer
 from typing import Final, cast
@@ -41,7 +46,7 @@ _RESULT_DEFS: Final[BMSSample] = {
     "cycle_charge": 110.849,
     "cycles": 5,
     "design_capacity": 200,
-    "temperature": [TS(9.0)] * 4,
+    "temperatures": [TS(9.0)] * 4,
     "cell_voltages": [
         3.253,
         3.253,
@@ -67,6 +72,7 @@ class MockWSNovaBleakClient(MockBleakClient):
     """Emulate a Wattstunde Nova BMS BleakClient."""
 
     _RESP: bytes = _PROTO_DEFS
+    _FRAME_SIZE: int = BT_FRAME_SIZE
 
     async def write_gatt_char(
         self,
@@ -77,10 +83,11 @@ class MockWSNovaBleakClient(MockBleakClient):
         """Issue write command to GATT."""
         await super().write_gatt_char(char_specifier, data, response)
         assert self._notify_callback is not None
-        if char_specifier != "FFF1":
+        if char_specifier != "fff1":
             return
         for notify_data in [
-            self._RESP[i : i + BT_FRAME_SIZE] for i in range(0, len(self._RESP), BT_FRAME_SIZE)
+            self._RESP[i : i + self._FRAME_SIZE]
+            for i in range(0, len(self._RESP), self._FRAME_SIZE)
         ]:
             self._notify_callback("MockStreamBleakClient", bytearray(notify_data))
 
@@ -107,7 +114,7 @@ async def test_update(
     monkeypatch.setattr(MockWSNovaBleakClient, "_RESP", _PROTO_DEFS)
     patch_bleak_client(MockWSNovaBleakClient)
 
-    bms = BMS(generate_ble_device(), BMSConfig(keep_alive_fixture))
+    bms = BMS(generate_ble_device(), config=BMSConfig(keep_alive=keep_alive_fixture))
 
     assert await bms.update() == _RESULT_DEFS
 
@@ -133,7 +140,7 @@ async def test_stream_update(
     assert bms._msg_event.is_set() is False, "BMS does not request fresh data"
     assert "requesting BMS data" in caplog.text
 
-    _client: MockStreamBleakClient = cast(MockStreamBleakClient, bms._client)
+    _client: MockStreamBleakClient = cast("MockStreamBleakClient", bms._client)
     caplog.clear()
     _frame: bytearray = bytearray(_PROTO_DEFS)
     _frame[135:139] = b"2029"  # change cycles from 5 to 9
@@ -164,6 +171,60 @@ async def test_device_info(patch_bleak_client) -> None:
     }
 
 
+async def test_zero_padded_frame(monkeypatch: pytest.MonkeyPatch, patch_bleak_client) -> None:
+    """Test BMS data update with a zero padded frame tail."""
+
+    monkeypatch.setattr(
+        MockWSNovaBleakClient, "_RESP", bytearray(_PROTO_DEFS[:-1]) + bytearray(b"\x00~")
+    )
+    patch_bleak_client(MockWSNovaBleakClient)
+
+    bms = BMS(generate_ble_device())
+
+    assert await bms.update() == _RESULT_DEFS
+    await bms.disconnect()
+
+
+@pytest.mark.parametrize(
+    "frame_size",
+    [BT_FRAME_SIZE, 236, 237],
+    ids=["default", "split_before_tail", "split_after_tail"],
+)
+async def test_caratec_framing(
+    monkeypatch: pytest.MonkeyPatch, patch_bleak_client, frame_size: int
+) -> None:
+    """Test a shorter payload with a NUL before and three NULs after the tail."""
+
+    # derived from the Nova frame, not a recorded Caratec frame
+    monkeypatch.setattr(
+        MockWSNovaBleakClient,
+        "_RESP",
+        _PROTO_DEFS[:-5] + _PROTO_DEFS[-3:-1] + b"\x00~\x00\x00\x00",
+    )
+    monkeypatch.setattr(MockWSNovaBleakClient, "_FRAME_SIZE", frame_size)
+    patch_bleak_client(MockWSNovaBleakClient)
+
+    bms = BMS(generate_ble_device())
+
+    assert await bms.update() == _RESULT_DEFS
+    await bms.disconnect()
+
+
+async def test_late_padding(monkeypatch: pytest.MonkeyPatch, patch_bleak_client) -> None:
+    """Test that NULs received after a frame do not complete it again."""
+
+    patch_bleak_client(MockStreamBleakClient)
+
+    bms = BMS(generate_ble_device())
+    assert await bms.update() == _RESULT_DEFS
+
+    monkeypatch.setattr(MockStreamBleakClient, "_RESP_NOTIFY", bytes(3))
+    await cast("MockStreamBleakClient", bms._client)._notify()
+
+    assert not bms._msg_event.is_set()
+    await bms.disconnect()
+
+
 @pytest.mark.parametrize(
     ("wrong_response"),
     [
@@ -174,6 +235,8 @@ async def test_device_info(patch_bleak_client) -> None:
         b":" + _PROTO_DEFS[2:],
         b":z" + _PROTO_DEFS[2:],
         b":2175" + _PROTO_DEFS[5:],
+        _PROTO_DEFS[:-1] + b"\x00~\x01",
+        _PROTO_DEFS[:100] + _PROTO_DEFS[102:],
     ],
     ids=[
         "empty",
@@ -183,6 +246,8 @@ async def test_device_info(patch_bleak_client) -> None:
         "wrong_length",
         "wrong_encoding",
         "wrong_type",
+        "invalid_padding",
+        "missing_bytes",
     ],
 )
 async def test_invalid_response(

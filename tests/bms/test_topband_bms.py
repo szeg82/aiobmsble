@@ -1,4 +1,9 @@
-"""Test the Topband BMS implementation."""
+"""Test the Topband BMS implementation.
+
+Copyright (c) 2024-present Patrick Loschmidt
+Project: aiobmsble, https://pypi.org/p/aiobmsble/
+License: Apache-2.0, http://www.apache.org/licenses/
+"""
 
 from collections.abc import Awaitable, Callable
 import logging
@@ -90,15 +95,15 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "voltage": 13.315,
         "current": 0.0,
         "battery_level": 99,
-        "cycle_charge": 9.0,
         "cycles": 1,
-        "temperature": [TS(24.05, TSKind.GENERIC)],
+        # m_capacity: 9.0,
+        "temperatures": [TS(24.05, TSKind.GENERIC)],
         "problem_code": 0,
         "cell_voltages": [3.323, 3.328, 3.33, 3.334],
         "battery_charging": False,
         "cell_count": 4,
         "delta_cell_voltage": 0.011,
-        "cycle_energy": 119.835,
+        # cycle_energy: 119.835,
         "power": 0.0,
         "problem": False,
         "problems": [],
@@ -108,12 +113,12 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "current": 0.0,
         "battery_level": 99,
         "cycles": 30,
-        "cycle_charge": 199.4,
+        # m_capacity: 199.4,
         "cell_count": 4,
         "cell_voltages": [3.39, 3.36, 3.384, 3.377],
         "delta_cell_voltage": 0.03,
-        "temperature": [TS(12.95)],
-        "cycle_energy": 2694.492,
+        "temperatures": [TS(12.95)],
+        # cycle_energy: 2694.492,
         "power": 0.0,
         "battery_charging": False,
         "problem": False,
@@ -125,12 +130,12 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "current": 0.0,
         "battery_level": 95,
         "cycles": 4,
-        "cycle_charge": 204.96,
+        # m_capacity: 204.96,
         "cell_count": 4,
         "cell_voltages": [3.339, 3.34, 3.341, 3.335],
         "delta_cell_voltage": 0.006,
-        "temperature": [TS(21.85)],
-        "cycle_energy": 2737.241,
+        "temperatures": [TS(21.85)],
+        # cycle_energy: 2737.241,
         "power": 0.0,
         "battery_charging": False,
         "problem": False,
@@ -142,14 +147,14 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "current": -0.394,
         "battery_level": 98,
         "cycles": 22,
-        "cycle_charge": 101,
+        # m_capacity: 101,
         "cell_count": 4,
         "cell_voltages": [3.35, 3.351, 3.353, 3.356],
         "delta_cell_voltage": 0.006,
-        "temperature": [TS(16.75)],
-        "cycle_energy": 1354.41,
+        "temperatures": [TS(16.75)],
+        # cycle_energy: 1354.41,
         "power": -5.284,
-        "runtime": 922842,
+        # runtime: 922842,
         "battery_charging": False,
         "problem": False,
         "problem_code": 0,
@@ -157,19 +162,19 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
     },
     0xB0: {
         "battery_charging": False,
-        "cycle_energy": 2646.6,
+        # cycle_energy: 2646.6,
         "voltage": 13.2,
         "current": -0.45,
-        "cycle_charge": 200.5,
+        # m_capacity: 200.5,
         "delta_cell_voltage": 0.042,
         "power": -5.94,
         "problem": False,
         "cycles": 125,
         "battery_level": 94,
-        "temperature": [TS(22.95)],
+        "temperatures": [TS(22.95)],
         "problem_code": 0,
         "problems": [],
-        "runtime": 1604000,
+        # runtime: 1604000,
         "cell_count": 4,
         "cell_voltages": [3.294, 3.336, 3.298, 3.333],
     },
@@ -177,9 +182,9 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "voltage": 14.428,
         "current": 0.0,
         "battery_level": 100,
-        "cycle_charge": 99.89,
+        # m_capacity: 99.89,
         "cycles": 11,
-        "temperature": [TS(23.95)],
+        "temperatures": [TS(23.95)],
         "problem_code": 0,
         "cell_voltages": [
             3.614,
@@ -189,7 +194,7 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         ],
         "delta_cell_voltage": 0.029,
         "cell_count": 4,
-        "cycle_energy": 1441.213,
+        # cycle_energy: 1441.213,
         "power": 0.0,
         "battery_charging": False,
         "problem": False,
@@ -199,9 +204,9 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "voltage": 13.318,
         "current": 0.0,
         "battery_level": 99,
-        "cycle_charge": 103.0,
+        # m_capacity:: 103.0,
         "cycles": 53,
-        "temperature": [
+        "temperatures": [
             TS(24.85),
         ],
         "problem_code": 0,
@@ -214,7 +219,7 @@ _RESULT_DEFS: Final[dict[int, BMSSample]] = {
         "battery_charging": False,
         "cell_count": 4,
         "delta_cell_voltage": 0.009,
-        "cycle_energy": 1371.754,
+        # cycle_energy: 1371.754,
         "power": 0.0,
         "problem": False,
         "problems": [],
@@ -268,7 +273,7 @@ async def test_update(
     monkeypatch.setattr(MockTopbandBleakClient, "_RESP", _PROTO_DEFS[0xAF])
     patch_bleak_client(MockTopbandBleakClient)
 
-    bms = BMS(generate_ble_device(), BMSConfig(keep_alive_fixture))
+    bms = BMS(generate_ble_device(), config=BMSConfig(keep_alive=keep_alive_fixture))
 
     assert await bms.update() == _RESULT_DEFS[0xAF]
 
@@ -290,7 +295,7 @@ async def test_proto_variants(
     monkeypatch.setattr(MockTopbandBleakClient, "_RESP", _PROTO_DEFS[protocol_type])
     patch_bleak_client(MockTopbandBleakClient)
 
-    bms = BMS(generate_ble_device(), BMSConfig(keep_alive=False))
+    bms = BMS(generate_ble_device(), config=BMSConfig(keep_alive=False))
 
     assert await bms.update() == _RESULT_DEFS[protocol_type]
 
@@ -301,29 +306,23 @@ async def test_proto_variants(
     await bms.disconnect()
 
 
-async def test_tx_notimplemented(patch_bleak_client) -> None:
-    """Test Topband BMS uuid_tx not implemented for coverage."""
-
-    patch_bleak_client(MockTopbandBleakClient)
-
-    bms = BMS(generate_ble_device(), BMSConfig(False))
-
-    with pytest.raises(NotImplementedError):
-        _ret = bms.uuid_tx()
+def test_receive_only() -> None:
+    """Test that Topband BMS has no TX characteristic."""
+    assert BMS.GATT.tx is None
 
 
 def test_invalid_frame_coding(caplog: pytest.LogCaptureFixture) -> None:
     """Test malformed Topband frame fragments are rejected before decoding."""
 
     with caplog.at_level(logging.DEBUG, logger="aiobmsble.bms.topband_bms"):
-        bms = BMS(generate_ble_device(), BMSConfig(False))
+        bms = BMS(generate_ble_device(), config=BMSConfig(keep_alive=False))
         bad_chunks: tuple[bytes, bytes] = (
             b"~" + b"0" * (BMS._INFO_LEN - 11),  # frame: N-10 bytes
             b"0~" + b"0" * 11 + b"\r",  # 14 bytes, 2 non-hex
         )
 
         for chunk in bad_chunks:
-            bms._notification_handler(cast(BleakGATTCharacteristic, None), bytearray(chunk))
+            bms._notification_handler(cast("BleakGATTCharacteristic", None), bytearray(chunk))
 
     assert not bms._msg
     assert not bms._msg_event.is_set()
@@ -443,7 +442,7 @@ async def test_problem_response(
         "current": -13.0,
         "battery_level": 98,
         "cycles": 407,
-        "cycle_charge": 194.86,
+        # m_capacity:: 194.86,
         "cell_count": 4,
         "cell_voltages": [
             3.422,
@@ -452,10 +451,10 @@ async def test_problem_response(
             3.422,
         ],
         "delta_cell_voltage": 0.019,
-        "temperature": [TS(30.95)],
-        "cycle_energy": 2669.582,
+        "temperatures": [TS(30.95)],
+        # cycle_energy: 2669.582,
         "power": -178.1,
-        "runtime": 53961,
+        # runtime: 53961,
         "battery_charging": False,
         "problem": True,
         "problem_code": (1 if problem_response[1] == "first_bit" else 128),
@@ -529,21 +528,21 @@ async def test_resync(monkeypatch: pytest.MonkeyPatch, patch_bleak_client) -> No
     monkeypatch.setattr(MockTopbandBleakClient, "_send_info", _send_chunks)
     patch_bleak_client(MockTopbandBleakClient)
 
-    bms = BMS(generate_ble_device(), BMSConfig(keep_alive=False))
+    bms = BMS(generate_ble_device(), config=BMSConfig(keep_alive=False))
 
     assert await bms.update() == {
         "voltage": 13.356,
         "current": 0.0,
         "battery_level": 95,
-        "cycle_charge": 204.96,
+        # m_capacity: 204.96,
         "cycles": 4,
-        "temperature": [TS(21.85)],
+        "temperatures": [TS(21.85)],
         "problem_code": 0,
         "cell_voltages": [3.339, 3.34, 3.341, 3.336],
         "battery_charging": False,
         "cell_count": 4,
         "delta_cell_voltage": 0.005,
-        "cycle_energy": 2737.446,
+        # cycle_energy: 2737.446,
         "power": 0.0,
         "problem": False,
         "problems": [],
