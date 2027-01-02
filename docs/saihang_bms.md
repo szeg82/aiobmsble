@@ -26,14 +26,14 @@ The Saihang BMS is detected using:
 Unlike some BMS devices that push data automatically, the Saihang BMS requires an active polling command to stream telemetry. The driver periodically writes a Modbus `Read Holding Registers` (0x03) command to the `fffb` characteristic.
 
 The polling command structure currently used by the driver is:
-`A5 A5 01 03 00 00 00 48 [CRC16]`
+`A5 A5 00 03 00 00 00 48 44 2D`
 
 - `A5 A5`: Start of Frame (SOF)
-- `01`: Device ID
+- `00`: Device ID
 - `03`: Modbus Function (Read Holding Registers)
 - `00 00`: Starting Register (Address 0)
 - `00 48`: Number of registers to read (72 registers = 144 bytes of data)
-- `CRC16`: Standard Modbus CRC-16
+- `44 2D`: Standard Modbus CRC-16
 
 The `0x48` request covers all currently supported telemetry fields, including cell voltages, temperature, MOSFET state, balancer state, MOSFET temperature, and ambient temperature.
 
@@ -41,7 +41,9 @@ Additional voltage protection settings exist later in the register map. Requesti
 
 ### Response Fragmentation
 
-The BLE MTU size is typically smaller than the requested payload. The BMS may split the response across multiple BLE notification frames. The `aiobmsble` driver accumulates these frames until the total length matches the expected length defined in the 5th byte of the response header (`data[4]`).
+A 151-byte reply can span multiple BLE notifications. In [issue #413](https://github.com/patman15/aiobmsble/issues/413), the first notification shrank by one byte per reply down to a single `A5`. The next notification then began with `A5 00 03 90`, completing the header. The following reply arrived in one piece.
+
+The driver buffers a partial start marker and reads the payload length from byte 4 of the assembled frame. It checks the full frame length and Modbus CRC before accepting a reply.
 
 ### temperature
 The telemetry block contains up to 4 standard cell NTC sensors starting at byte offset 87. However, the payload contains two additional dedicated sensors:

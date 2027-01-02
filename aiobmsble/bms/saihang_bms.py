@@ -66,6 +66,10 @@ class BMS(BaseBMS):
         self._frame.extend(data)
         self._log.debug("RX BLE data (%s): %s", "start" if data == self._frame else "cnt.", data)
 
+        # The two A5 bytes can arrive in separate notifications.
+        if self._frame == BMS._HEAD[:1]:
+            return
+
         if not self._frame.startswith(BMS._HEAD):
             self._log.debug("incorrect SOF")
             self._frame.clear()

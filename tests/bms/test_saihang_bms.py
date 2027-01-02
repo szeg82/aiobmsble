@@ -138,9 +138,23 @@ async def test_update(patch_bleak_client, keep_alive_fixture: bool) -> None:
     await bms.disconnect()
 
 
-async def test_fragmented_response(patch_bleak_client) -> None:
-    """Test that a reply split over two notifications is reassembled."""
+@pytest.mark.parametrize(
+    "first_size", [None, *range(1, 20)], ids=lambda n: f"first_{n}" if n else "recorded"
+)
+async def test_fragmented_response(
+    monkeypatch: pytest.MonkeyPatch,
+    patch_bleak_client,
+    patch_bms_timeout,
+    first_size: int | None,
+) -> None:
+    """Replay the recorded reply at the short notification boundaries observed in #413."""
 
+    patch_bms_timeout()
+    if first_size is not None:
+        reply = b"".join(MockFragmentedBleakClient._FRAGMENTS)
+        monkeypatch.setattr(
+            MockFragmentedBleakClient, "_FRAGMENTS", (reply[:first_size], reply[first_size:])
+        )
     patch_bleak_client(MockFragmentedBleakClient)
 
     bms = BMS(generate_ble_device())
@@ -165,8 +179,12 @@ async def test_fragmented_response(patch_bleak_client) -> None:
 
 @pytest.mark.parametrize(
     "fragments",
-    [MockFragmentedBleakClient._FRAGMENTS[:1], MockFragmentedBleakClient._FRAGMENTS[1:]],
-    ids=["missing_end", "missing_start"],
+    [
+        MockFragmentedBleakClient._FRAGMENTS[:1],
+        MockFragmentedBleakClient._FRAGMENTS[1:],
+        (MockFragmentedBleakClient._FRAGMENTS[0][:1],),
+    ],
+    ids=["missing_end", "missing_start", "partial_header"],
 )
 async def test_incomplete_response(
     monkeypatch: pytest.MonkeyPatch,
